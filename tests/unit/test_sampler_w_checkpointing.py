@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from smcpy import FixedPhiSampler, AdaptiveSampler
+from smcpy import FixedPhiSampler, AdaptiveSampler, MaxStepSampler
 from smcpy.mcmc.kernel_base import KernelBase
 from smcpy.paths import GeometricPath
 
@@ -136,3 +136,44 @@ def test_fixed_phi_restart_resumes_from_last_stored_phi(
     called_phis = [call.args[0] for call in do_smc_step.call_args_list]
     assert called_phis == expected_called
     assert list(smc._phi_sequence) == expected_seq
+
+
+@pytest.mark.parametrize("norm_step_threshold", [0.1, 0.5, 0.8])
+@pytest.mark.parametrize("num_stored_steps", [1, 2, 3, 4, 5])
+def test_max_step_restart_restores_progress(
+    mocker, mcmc_kernel, norm_step_threshold, num_stored_steps
+):
+    mocker.patch(SAMPLER_BASE + ".SamplerBase._do_smc_step")
+    stored_phis = list(np.linspace(0.1, 0.5, num_stored_steps))
+    sampler_kwargs = {"max_steps": 6, "norm_step_threshold": norm_step_threshold}
+
+    uninterrupted = MaxStepSampler(mcmc_kernel, **sampler_kwargs)
+    for phi in stored_phis:
+        uninterrupted._do_smc_step(phi, num_mcmc_samples=1)
+
+    result = DummyResult()
+    result.phi_sequence = [0] + stored_phis
+    restarted = MaxStepSampler(mcmc_kernel, **sampler_kwargs)
+    restarted._result = result
+    restarted._initialize(num_particles=100)
+
+    assert restarted._step_count == uninterrupted._step_count
+    assert restarted._buffer_phi == uninterrupted._buffer_phi
+
+
+def test_max_step_limit_holds_across_restart(mocker, mcmc_kernel):
+    max_steps = 5
+
+    result = DummyResult()
+    result.phi_sequence = [0, 0.1, 0.2]
+    result.estimate_marginal_log_likelihoods = mocker.Mock(return_value=[])
+    mocker.patch(SAMPLER_BASE + ".Updater")
+    mocker.patch(SAMPLER_BASE + ".SamplerBase._do_smc_step")
+    mocker.patch(SAMPLER_BASE + ".AdaptiveSampler.optimize_step", return_value=0.3)
+
+    smc = MaxStepSampler(mcmc_kernel, max_steps=max_steps, show_progress_bar=False)
+    smc._result = result
+    smc.sample(num_particles=10, num_mcmc_samples=2)
+
+    assert len(smc._phi_sequence) - 1 == max_steps
+    assert smc._phi_sequence[-1] == 1

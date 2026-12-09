@@ -399,7 +399,8 @@ class MaxStepSampler(AdaptiveSampler):
 
         :param mcmc_kernel: a kernel object for conducting particle mutation
         :type mcmc_kernel: KernelBase object
-        :param max_steps: maximum number of SMC steps allowed
+        :param max_steps: maximum number of SMC steps allowed, including any
+            steps loaded from storage on restart
         :type max_steps: int
         :param norm_step_threshold: fraction of max_steps at which to start buffering
         :type norm_step_threshold: float
@@ -432,6 +433,14 @@ class MaxStepSampler(AdaptiveSampler):
         )
 
         return res, res_mll
+
+    def _initialize(self, num_particles):
+        step = super()._initialize(num_particles)
+        self._step_count = len(self._phi_sequence) - 1  # nonzero only on restart
+        first_buffer_step = max(self.buffer_step + 1, 1)
+        if self._step_count >= first_buffer_step:
+            self._buffer_phi = self._phi_sequence[first_buffer_step]
+        return step
 
     def _do_smc_step(self, phi, num_mcmc_samples):
         super()._do_smc_step(phi=phi, num_mcmc_samples=num_mcmc_samples)
