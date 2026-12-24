@@ -364,3 +364,45 @@ def test_resample_using_stratified_sampling_nonuniform_weights(
 def test_raises_with_invalid_rng(mocker, mocked_particles):
     with pytest.raises(TypeError):
         Updater(ess_threshold=1.0, mcmc_kernel=mocker.Mock(), resample_rng="bad-strat")
+
+
+def test_resample_calls_rng_once_and_warns_on_actual_indices(mocker, mocked_particles):
+    call_count = 0
+
+    def counting_rng(kernel, n):
+        nonlocal call_count
+        call_count += 1
+        # First draw is diverse (2 unique > 50% threshold);
+        # a second draw would collapse to 1 unique particle.
+        return np.array([0.05, 0.5, 0.95]) if call_count == 1 else np.array([0.99] * n)
+
+    mocked_kernel = mocker.Mock()
+    updater = Updater(
+        ess_threshold=1.0,
+        mcmc_kernel=mocked_kernel,
+        resample_rng=counting_rng,
+        particles_warn_threshold=0.5,
+    )
+
+    import warnings
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        updater.resample_if_needed(mocked_particles)
+
+    assert call_count == 1
+    assert len(caught) == 0
+
+
+def test_generate_resample_indices_no_oob_on_rounding(mocker, mocked_particles):
+    mocked_particles.weights = np.array([[0.1], [0.2], [np.nextafter(0.7, 0.0)]])
+    updater = Updater(
+        ess_threshold=1.0,
+        mcmc_kernel=mocker.Mock(),
+        resample_rng=lambda kernel, n: np.array([0.0, 0.5, 0.9999999999999999]),
+    )
+
+    indices = updater._generate_resample_indices(mocked_particles)
+    assert np.all(indices >= 0)
+    assert np.all(indices < mocked_particles.num_particles)
+
