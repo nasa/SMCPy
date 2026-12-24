@@ -135,7 +135,7 @@ class Updater:
     def _resample(self, particles):
         resample_indices = self._generate_resample_indices(particles)
 
-        self._check_if_generate_particles_warning(particles)
+        self._check_if_generate_particles_warning(particles, resample_indices)
 
         new_params = particles.params[resample_indices]
         param_dict = dict(zip(particles.param_names, new_params.T))
@@ -149,10 +149,13 @@ class Updater:
 
     def _generate_resample_indices(self, particles):
         u = self.resample_rng(self._mcmc_kernel, particles.num_particles)
-        return np.digitize(u, np.cumsum(particles.weights))
+        cdf = np.cumsum(particles.weights)
+        cdf[-1] = 1.0
+        return np.clip(np.digitize(u, cdf), 0, particles.num_particles - 1)
 
-    def _check_if_generate_particles_warning(self, particles):
-        resample_indices = self._generate_resample_indices(particles)
+    def _check_if_generate_particles_warning(self, particles, resample_indices=None):
+        if resample_indices is None:
+            resample_indices = self._generate_resample_indices(particles)
         num_unique_particles = len(set(resample_indices))
         num_warn_particles = max(
             1, self.particles_warn_threshold * particles.num_particles
