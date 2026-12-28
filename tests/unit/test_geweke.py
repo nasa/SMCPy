@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from smcpy.utils.geweke import compute_geweke
+from smcpy.utils.geweke import _spec_density, compute_geweke
 
 
 @pytest.mark.parametrize("window", [0, -1, 50.1])
@@ -20,8 +20,8 @@ def test_compute_geweke(mocker):
     chain[:, : int(n_samples / 2)] += 1
     last_x1 = chain[:, 40 : int(n_samples / 2)]
 
-    welch_mock = mocker.patch(
-        "smcpy.utils.geweke.welch", return_value=[None, np.ones((2, 2)) * 50]
+    spec_mock = mocker.patch(
+        "smcpy.utils.geweke._spec_density", return_value=np.ones(n_params) * 50
     )
 
     expected_burnin = [0, 5, 10, 15, 20, 25, 30, 35, 40]
@@ -31,5 +31,34 @@ def test_compute_geweke(mocker):
 
     np.testing.assert_array_equal(burnin, expected_burnin)
     np.testing.assert_array_almost_equal(z, expected_z)
-    assert len(welch_mock.call_args_list) == (len(z) + 1)
-    np.testing.assert_array_equal(welch_mock.call_args_list[-1][0][0], last_x1)
+    assert len(spec_mock.call_args_list) == (len(z) + 1)
+    np.testing.assert_array_equal(spec_mock.call_args_list[-1][0][0], last_x1)
+
+
+def _ar1_chains(rho, shape, seed=0):
+    x = np.random.default_rng(seed).normal(size=shape)
+    for i in range(1, shape[1]):
+        x[:, i] += rho * x[:, i - 1]
+    return x[:, 500:]
+
+
+@pytest.mark.parametrize("rho", [0, 0.5, 0.9])
+def test_spec_density_ar1(rho):
+    x = _ar1_chains(rho, (200, 5500))
+    # exact value for unit innovations
+    np.testing.assert_allclose(_spec_density(x).mean(), 1 / (1 - rho) ** 2, rtol=0.05)
+
+
+def test_spec_density_constant_chain():
+    np.testing.assert_array_equal(_spec_density(np.ones((2, 100))), 0)
+
+
+@pytest.mark.parametrize("rho", [0, 0.9])
+def test_geweke_standard_normal_scores(rho):
+    x = _ar1_chains(rho, (500, 5500))
+    _, z = compute_geweke(x, step_pct=20)
+    np.testing.assert_allclose(z.std(axis=1), 1, atol=0.2)
+
+    # adding a constant to the chain does not change its convergence
+    _, z_shifted = compute_geweke(x + 10, step_pct=20)
+    np.testing.assert_allclose(z_shifted, z)
