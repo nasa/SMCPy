@@ -1,7 +1,5 @@
 import numpy as np
 
-from scipy.signal import welch
-
 
 def compute_geweke(x, window_pct=10, step_pct=1):
     """
@@ -42,6 +40,21 @@ def compute_geweke(x, window_pct=10, step_pct=1):
     return burnin, np.array(z)
 
 
-def _spec_density(x):
-    psd = welch(x, detrend=False, axis=1, scaling="spectrum")[1][:, 0]
-    return psd
+def _spec_density(x, order=2):
+    """
+    Spectral density at frequency zero of each row of x, from an autoregressive
+    model fit with the Yule-Walker equations.
+    """
+    n = x.shape[1]
+    x = x - x.mean(axis=1, keepdims=True)
+    acov = [
+        np.sum(x[:, k:] * x[:, : n - k], axis=1) / (n - k) for k in range(order + 1)
+    ]
+    acov = np.stack(acov, axis=1)
+
+    lags = np.arange(order)
+    toeplitz = acov[:, np.abs(lags[:, None] - lags)]
+    # pinv rather than solve: the covariance is zero if the chain did not move
+    rho = np.einsum("ijk,ik->ij", np.linalg.pinv(toeplitz), acov[:, 1:])
+    sigma2 = acov[:, 0] - np.sum(rho * acov[:, 1:], axis=1)
+    return sigma2 / (1 - np.sum(rho, axis=1)) ** 2
