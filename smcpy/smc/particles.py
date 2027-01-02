@@ -139,15 +139,14 @@ class Particles(Checks):
         return self._num_particles
 
     def _normalize_log_weights(self, log_weights):
-        """
-        Normalizes log weights, and then transforms back into log space
-        """
-        shifted_weights = np.exp(log_weights - np.max(log_weights))
-        normalized_weights = shifted_weights / np.sum(shifted_weights)
-        log_zero_weights = np.ones(normalized_weights.shape) * -np.inf
-        return np.log(
-            normalized_weights, out=log_zero_weights, where=normalized_weights > 0
-        )
+        """Keep finite log weights available for later weight updates."""
+        peak = np.max(log_weights)
+        if not np.isfinite(peak):
+            return np.full(log_weights.shape, -np.inf)
+
+        shifted = np.asarray(log_weights - peak, dtype=float)
+        # Only the common scaling factor needs linear-space weights.
+        return shifted + np.log(1.0 / np.sum(np.exp(shifted)))
 
     def copy(self):
         """

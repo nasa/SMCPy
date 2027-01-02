@@ -79,6 +79,20 @@ def test_log_weights_value_errors(log_weights):
         Particles(params, log_likes, log_weights)
 
 
+def test_finite_log_weight_can_recover_after_weight_underflows():
+    params = {"a": [1, 2, 3]}
+    log_likes = [0, 0, 0]
+    first = Particles(params, log_likes, [-800.0, 0.0, -np.inf])
+
+    # The first two particles exchange dominance without resampling.
+    increments = np.array([[0.0], [-1200.0], [0.0]])
+    second = Particles(params, log_likes, first.log_weights + increments)
+
+    np.testing.assert_allclose(first.weights.ravel(), [0, 1, 0])
+    np.testing.assert_allclose(second.log_weights.ravel(), [0, -400, -np.inf])
+    assert second.total_unnorm_log_weight == pytest.approx(-800.0)
+
+
 def test_particles_copy(particles):
     particles_copy = particles.copy()
     assert particles_copy is not particles
